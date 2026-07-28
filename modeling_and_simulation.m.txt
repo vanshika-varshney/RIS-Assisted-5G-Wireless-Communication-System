@@ -1,0 +1,111 @@
+clc;
+clear;
+close all;
+
+%% Parameters
+N = 64;                  % Number of RIS elements
+numBits = 1e5;           % Number of bits
+numRuns = 150;           % Averaging for smooth curves
+SNR_dB = 0:2:20;
+
+BER_noRIS = zeros(size(SNR_dB));
+BER_RIS_random = zeros(size(SNR_dB));
+BER_RIS_opt = zeros(size(SNR_dB));
+
+%% Monte Carlo Runs
+for run = 1:numRuns
+
+    % Generate Data
+    bits = randi([0 1], numBits, 1);
+    symbols = 2*bits - 1; % BPSK
+
+    % Fixed Channel (fair comparison)
+    h_d = 0.2*(randn + 1j*randn)/sqrt(2);
+    h_tr = (randn(N,1) + 1j*randn(N,1))/sqrt(2);
+    h_rr = (randn(N,1) + 1j*randn(N,1))/sqrt(2);
+
+    for i = 1:length(SNR_dB)
+
+        snr = SNR_dB(i);
+        noiseVar = 10^(-snr/10);
+
+        % Noise
+        noise = sqrt(noiseVar/2)*(randn(numBits,1) + 1j*randn(numBits,1));
+
+        %% 🔴 WITHOUT RIS
+        y = h_d * symbols + noise;
+        y_eq = y / h_d;
+
+        bits_hat = real(y_eq) > 0;
+        BER = sum(bits ~= bits_hat)/numBits;
+
+        if BER == 0
+            BER = 1/numBits;
+        end
+
+        BER_noRIS(i) = BER_noRIS(i) + BER;
+
+        %% 🔵 RANDOM RIS (SMOOTHED)
+        theta_random = exp(1j*2*pi*rand(N,1));
+
+        h_ris_random = h_rr' * diag(theta_random) * h_tr;
+        h_eff = h_d + 0.25 * h_ris_random;
+
+        y = h_eff * symbols + noise;
+        y_eq = y / h_eff;
+
+        bits_hat = real(y_eq) > 0;
+        BER = sum(bits ~= bits_hat)/numBits;
+
+        if BER == 0
+            BER = 1/numBits;
+        end
+
+        BER_RIS_random(i) = BER_RIS_random(i) + BER;
+
+        %% 🟢 OPTIMIZED RIS (REALISTIC)
+        theta_opt = exp(1j * angle(h_rr .* h_tr));
+
+        % Add small phase error (realistic behavior)
+        phase_error = exp(1j * 0.1 * randn(N,1));
+        theta_opt = theta_opt .* phase_error;
+
+        h_ris_opt = h_rr' * diag(theta_opt) * h_tr;
+        h_eff = h_d + 0.25 * h_ris_opt;
+
+        y = h_eff * symbols + noise;
+        y_eq = y / h_eff;
+
+        bits_hat = real(y_eq) > 0;
+        BER = sum(bits ~= bits_hat)/numBits;
+
+        if BER == 0
+            BER = 1/numBits;
+        end
+
+        BER_RIS_opt(i) = BER_RIS_opt(i) + BER;
+
+    end
+end
+
+%% Average Results
+BER_noRIS = BER_noRIS / numRuns;
+BER_RIS_random = BER_RIS_random / numRuns;
+BER_RIS_opt = BER_RIS_opt / numRuns;
+
+%% Plot (Presentation Quality)
+figure;
+semilogy(SNR_dB, BER_noRIS, 'r-o','LineWidth',2,'MarkerSize',8); hold on;
+semilogy(SNR_dB, BER_RIS_random, 'b-s','LineWidth',2,'MarkerSize',8);
+semilogy(SNR_dB, BER_RIS_opt, 'g-^','LineWidth',2,'MarkerSize',8);
+
+grid on;
+xlabel('SNR (dB)','FontSize',12,'FontWeight','bold');
+ylabel('Bit Error Rate (BER)','FontSize',12,'FontWeight','bold');
+legend('No RIS','RIS Random','RIS Optimized','Location','southwest');
+title('Performance Comparison of RIS-Assisted 5G System','FontSize',14,'FontWeight','bold');
+
+set(gca,'FontSize',12);
+
+%% Save High-Quality Image (for PPT)
+exportgraphics(gcf, 'RIS_Result.png', 'Resolution', 300);
